@@ -2609,7 +2609,7 @@
                   <tr><td class="param-name">scanned_vehicle_numberplate</td><td class="param-type">string</td><td class="param-req">NO</td><td>Recognized license plate (Auto-matches stolen database!)</td></tr>
                   <tr><td class="param-name">vehicle_number</td><td class="param-type">string</td><td class="param-req">NO</td><td>Patrol van registration number (e.g. <code>GJ01HW1517</code>; separate from <code>scanned_vehicle_numberplate</code>)</td></tr>
                   <tr><td class="param-name">number_of_person</td><td class="param-type">integer</td><td class="param-req">NO</td><td>Detected persons/crowd headcount (e.g. <code>3</code>)</td></tr>
-                  <tr><td class="param-name">incident_clip</td><td class="param-type">string / file</td><td class="param-req">NO</td><td>Video clip: supports Base64 video string, multipart upload file, or direct URL. Auto-stored into designated <code>/uploads/videos/YYYY/MM/DD/</code> folder and stored URL address saved in <code>ai_alerts.incident_clip</code>.</td></tr>
+                  <tr><td class="param-name">incident_clip</td><td class="param-type">string / file</td><td class="param-req">NO</td><td>Video clip: supports multipart upload file (preserves original filename without renaming), Base64 video string (plus optional <code>incident_clip_filename</code>), or direct URL. Stored in <code>/uploads/videos/YYYY/MM/DD/</code> with full URL saved in <code>ai_alerts.incident_clip</code>; ingestion request payload &amp; HTTP 201 insert response are logged in <code>audit_logs</code> (<code>request_payload</code>, <code>response_payload</code>).</td></tr>
                   <tr><td class="param-name">confidence</td><td class="param-type">decimal</td><td class="param-req">NO</td><td>AI model confidence score (e.g. <code>95.50</code>, synced to Gov API)</td></tr>
                   <tr><td class="param-name">File_loc</td><td class="param-type">mediumtext</td><td class="param-req">NO</td><td>Relative file path (/uploads/alerts/YYYY/MM/DD/...) or Base64 JPEG/PNG image frame (auto-saved to date-partitioned disk folder)</td></tr>
                   <tr><td class="param-name">location</td><td class="param-type">string</td><td class="param-req">NO</td><td>Physical landmark or zone (e.g. <code>Navrangpura Circle</code>)</td></tr>
@@ -2807,6 +2807,44 @@
                   <div class="response-status-bar">
                     <span>Status: <span class="status-code-badge status-200">200 OK</span></span>
                     <span class="latency-timer">25 ms</span>
+                  </div>
+                  <div class="code-box"><pre class="response-body"></pre></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- GET /api/audit-logs -->
+      <div class="endpoint-card" data-category="dashboard" data-method="GET" data-path="/api/audit-logs" data-role="admin">
+        <div class="endpoint-summary" onclick="toggleEndpoint(this)">
+          <div class="endpoint-left">
+            <span class="method-badge method-get">GET</span>
+            <span class="endpoint-path">/api/audit-logs</span>
+            <span class="endpoint-desc">Police Compliance Audit Logs: Includes request_payload &amp; ai_alerts insert response_payload (Admin Only)</span>
+          </div>
+          <div class="endpoint-right">
+            <span class="role-badge role-admin">Admin Only</span>
+            <span class="chevron">▼</span>
+          </div>
+        </div>
+        <div class="endpoint-details">
+          <div class="details-grid">
+            <div>
+              <div class="detail-section-title">Query Parameters &amp; Payload Columns</div>
+              <p style="font-size: 12px; margin-bottom: 8px;">Supports <code>page=1</code> and <code>limit=20</code>. Each <code>AI_ALERT_INGEST</code> and <code>GOV_WEBHOOK_DISPATCH_*</code> row records <code>details</code>, sanitized <code>request_payload</code>, and exact HTTP <code>response_payload</code>.</p>
+            </div>
+            <div>
+              <div class="try-runner">
+                <div class="try-header">
+                  <span>Interactive Test Runner</span>
+                  <button class="execute-btn" onclick="executeApi(this, 'GET', '/api/audit-logs?limit=10')">Send Request</button>
+                </div>
+                <div class="response-container">
+                  <div class="response-status-bar">
+                    <span>Status: <span class="status-code-badge status-200">200 OK</span></span>
+                    <span class="latency-timer">-- ms</span>
                   </div>
                   <div class="code-box"><pre class="response-body"></pre></div>
                 </div>

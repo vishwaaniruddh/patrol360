@@ -408,7 +408,23 @@ CREATE TABLE IF NOT EXISTS wanted_suspects (
     is_active TINYINT(1) DEFAULT 1
 );
 CREATE INDEX idx_suspect_id ON wanted_suspects(suspect_id);
-CREATE INDEX idx_suspect_status ON wanted_suspects(status);</pre>
+CREATE INDEX idx_suspect_status ON wanted_suspects(status);
+
+-- 12. AUDIT LOGS FOR POLICE COMPLIANCE & PAYLOAD TRACING (audit_logs)
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NULL,
+    user_email VARCHAR(150) NULL,
+    action VARCHAR(100) NOT NULL,
+    entity_type VARCHAR(50) NOT NULL,
+    entity_id VARCHAR(64) NULL,
+    details TEXT NULL,
+    request_payload LONGTEXT NULL, -- JSON of incoming/outbound request payload
+    response_payload LONGTEXT NULL, -- JSON of API insert/dispatch response payload
+    ip_address VARCHAR(45) NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX idx_audit_time ON audit_logs(created_at DESC);</pre>
       </div>
     </div>
   </main>

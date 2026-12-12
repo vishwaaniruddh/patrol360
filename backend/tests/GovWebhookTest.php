@@ -460,4 +460,116 @@ class GovWebhookTest extends TestCase
             $this->assertEquals($expected['eventTitle'], $wpPayload['eventTitle'], "eventTitle mismatch for {$rawAlert}");
         }
     }
+
+    public function testIncidentClipPreservesOriginalFilenameWithoutRenaming(): void
+    {
+        // 1. Direct filename helper preserves valid names and sanitizes traversal/unsafe extensions
+        $this->assertEquals(
+            'cam3_weapon_20261212_163000.mp4',
+            \App\Controllers\AiAlertController::resolveIncidentClipFilename('cam3_weapon_20261212_163000.mp4')
+        );
+        $this->assertEquals(
+            'my_clip_01.mkv',
+            \App\Controllers\AiAlertController::resolveIncidentClipFilename('/tmp/edge_clips/my_clip_01.mkv')
+        );
+        $this->assertEquals(
+            'no_ext_clip.mp4',
+            \App\Controllers\AiAlertController::resolveIncidentClipFilename('no_ext_clip', 'PATROL01', 'mp4')
+        );
+        $this->assertEquals(
+            'shell.mp4',
+            \App\Controllers\AiAlertController::resolveIncidentClipFilename('../../shell.php', 'PATROL01', 'mp4')
+        );
+        $fallbackName = \App\Controllers\AiAlertController::resolveIncidentClipFilename(null, 'PATROL01', 'mp4');
+        $this->assertMatchesRegularExpression('/^incident_PATROL01_\d{8}_\d{6}_[0-9a-f]{8}\.mp4$/', $fallbackName);
+
+        // 2. saveIncidentClip with preferredFilename preserves the exact original filename on disk
+        $dummyMp4Bytes = "\x00\x00\x00\x20\x66\x74\x79\x70\x69\x73\x6f\x6d\x00\x00\x02\x00\x69\x73\x6f\x6d\x69\x73\x6f\x32\x61\x76\x63\x31\x6d\x70\x34\x31" . str_repeat("\x00", 100);
+        $base64Video = 'data:video/mp4;base64,' . base64_encode($dummyMp4Bytes);
+        $exactFilename = 'edge_unrenamed_clip_test.mp4';
+
+        $savedUrl = \App\Controllers\AiAlertController::saveIncidentClip(
+            $base64Video,
+            'TEST-VAN-01',
+            '2026-12-12 16:35:00',
+            $exactFilename
+        );
+        $this->assertNotNull($savedUrl);
+        $this->assertStringEndsWith('/uploads/videos/2026/12/12/' . $exactFilename, $savedUrl);
+
+        $parsed = parse_url($savedUrl, PHP_URL_PATH);
+        $subPath = substr($parsed, strpos($parsed, '/uploads/videos/'));
+        $fullDiskPath = dirname(__DIR__) . '/public' . $subPath;
+        $this->assertFileExists($fullDiskPath);
+        unlink($fullDiskPath);
+    }
+
+    public function testAuditLogsStoresRequestPayloadAndInsertResponse(): void
+    {
+        $fp = @fsockopen('127.0.0.1', 3306, $errno, $errstr, 0.1);
+        if (!$fp) {
+            $this->markTestSkipped('Local MySQL database is not active.');
+            return;
+        }
+        fclose($fp);
+
+        $db = \App\Database::getConnection();
+        $cols = $db->query("SHOW COLUMNS FROM `audit_logs`")->fetchAll(\PDO::FETCH_COLUMN);
+        $this->assertContains('request_payload', $cols);
+        $this->assertContains('response_payload', $cols);
+
+        $hugeBase64 = 'data:image/jpeg;base64,' . str_repeat('A', 2000);
+        $rawBody = [
+            'vehicle_id' => 'TEST-VAN-AUDIT',
+            'camera_id' => '3',
+            'alerttype' => 'Weapon - Gun',
+            'File_loc' => $hugeBase64,
+            'incident_clip' => 'https://sarsspl.com/patrol360/backend/public/uploads/videos/2026/12/12/original_clip.mp4',
+        ];
+        $sanitized = \App\Controllers\AiAlertController::sanitizePayloadForAudit(
+            $rawBody,
+            '/uploads/alerts/2026/12/12/test.jpg',
+            'https://sarsspl.com/patrol360/backend/public/uploads/videos/2026/12/12/original_clip.mp4',
+            ['incident_clip' => ['name' => 'original_clip.mp4', 'type' => 'video/mp4', 'size' => 12345, 'error' => 0]]
+        );
+        $this->assertStringStartsWith('[BASE64_OMITTED len=', $sanitized['File_loc']);
+        $this->assertEquals('https://sarsspl.com/patrol360/backend/public/uploads/videos/2026/12/12/original_clip.mp4', $sanitized['incident_clip']);
+        $this->assertEquals('original_clip.mp4', $sanitized['_uploaded_files']['incident_clip']['name'] ?? null);
+
+        $fakeInsertId = 999998;
+        $responsePayload = [
+            'success' => true,
+            'message' => 'AI Alert recorded successfully',
+            'timestamp' => date('c'),
+            'data' => [
+                'id' => $fakeInsertId,
+                'alerttype' => 'Weapon - Gun',
+                'incident_clip' => $sanitized['incident_clip'],
+            ],
+        ];
+
+        \App\Controllers\AiAlertController::recordIngestionAuditLog(
+            $db,
+            $fakeInsertId,
+            'edge_device@patrol.gov',
+            '127.0.0.1',
+            'Test audit payload persistence',
+            $sanitized,
+            $responsePayload
+        );
+
+        $stmt = $db->prepare("SELECT * FROM `audit_logs` WHERE `action` = 'AI_ALERT_INGEST' AND `entity_id` = ? ORDER BY `id` DESC LIMIT 1");
+        $stmt->execute([(string)$fakeInsertId]);
+        $auditRow = $stmt->fetch(\PDO::FETCH_ASSOC);
+        $this->assertNotEmpty($auditRow);
+        $decodedReq = json_decode((string)$auditRow['request_payload'], true);
+        $decodedRes = json_decode((string)$auditRow['response_payload'], true);
+        $this->assertEquals('Weapon - Gun', $decodedReq['alerttype']);
+        $this->assertEquals('original_clip.mp4', $decodedReq['_uploaded_files']['incident_clip']['name']);
+        $this->assertTrue($decodedRes['success']);
+        $this->assertEquals($fakeInsertId, $decodedRes['data']['id']);
+
+        // Cleanup test audit row
+        $db->prepare("DELETE FROM `audit_logs` WHERE `id` = ?")->execute([$auditRow['id']]);
+    }
 }

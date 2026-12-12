@@ -231,7 +231,7 @@ Base URL (Production): `https://sarsspl.com/patrol360/backend/public`
   - `DELETE /api/events/crowd/:id` - Delete event *(Admin)*
 
 ### F2. Real-Time AI Edge Alerts (`ai_alerts` Table) - Public & Field Pipelines
-- `POST /api/ai-alerts` or `POST /api/alerts/ai` - **(Public / No Token Required)** Ingest edge AI alert with `vehicle_id`, `camera_id`, `lat`, `lon`, `createtime`, `alerttype`, `scanned_vehicle_numberplate` (detected vehicle license plate), `vehicle_number` (patrol van registration number, e.g. `GJ01HW1517`), `number_of_person` (detected person/crowd headcount), `confidence` (AI model confidence score e.g. 95.5), `File_loc` (Base64 JPEG/PNG image automatically converted to date-partitioned physical file in `/uploads/alerts/YYYY/MM/DD/` and stored as relative path, or direct URL), `ATMCode`, `location`, `comment`, `status` (default `'O'` Open), `sendip`. Continuous ingestion from edge cameras without Bearer auth. Automatically checks plate against stolen vehicles hotlist and syncs to central Gov Webhook! *(Public / Edge)*
+- `POST /api/ai-alerts` or `POST /api/alerts/ai` - **(Public / No Token Required)** Ingest edge AI alert with `vehicle_id`, `camera_id`, `lat`, `lon`, `createtime`, `alerttype`, `scanned_vehicle_numberplate` (detected vehicle license plate), `vehicle_number` (patrol van registration number, e.g. `GJ01HW1517`), `number_of_person` (detected person/crowd headcount), `confidence` (AI model confidence score e.g. 95.5), `File_loc` (Base64 JPEG/PNG image automatically converted to date-partitioned physical file in `/uploads/alerts/YYYY/MM/DD/` and stored as relative path, or direct URL), `incident_clip` (multipart file upload, Base64 video + optional `incident_clip_filename`, or direct URL saved under `/uploads/videos/YYYY/MM/DD/` keeping original filename without renaming), `ATMCode`, `location`, `comment`, `status` (default `'O'` Open), `sendip`. Automatically checks plate against stolen vehicles hotlist, syncs to central Gov Webhook, and stores incoming `request_payload` + exact HTTP `201` `response_payload` in `audit_logs`! *(Public / Edge)*
 - `GET /api/ai-alerts` or `GET /api/alerts/ai` - **(Public / No Token Required)** Query alerts filtered by `status=O`, `alerttype`, `vehicle_id`, `plate`, with pagination *(Public)*
 - `GET /api/ai-alerts/:id` - **(Public / No Token Required)** Single alert details with full base64 frame and decoded public image URL *(Public)*
 - `GET /api/ai-alerts/:id/image` - **(Public / Direct Stream)** Serves decoded binary image (JPEG/PNG) with 24-hour cache headers for direct `<img src="...">` rendering in browsers *(Public)*
@@ -267,7 +267,7 @@ Base URL (Production): `https://sarsspl.com/patrol360/backend/public`
 
 ### I. Dashboard & Compliance Audit
 - `GET /api/dashboard/stats` - Live metrics for vehicles, cameras, detections, threats, and system health directly derived from live `ai_alerts` with real-time categorization (`raw_alert_type`, `event_type`, `title`, and priority severity)
-- `GET /api/audit-logs` - Police compliance audit trail *(Admin)*
+- `GET /api/audit-logs` - Police compliance audit trail including `request_payload` and `response_payload` for `ai_alerts` ingestion (`AI_ALERT_INGEST`) and Gov Webhook dispatches *(Admin)*
 
 ### J. System Health & Dual-DB Sync Engine
 - `GET /api/health` - Live database connection diagnostic, latency, table counts, and environment details

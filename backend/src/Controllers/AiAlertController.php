@@ -336,7 +336,15 @@ class AiAlertController
             $rawClip = $body['clip_base64'];
         }
 
-        $savedClipUrl = self::saveIncidentClip($rawClip, $vehicleId, $createtime);
+        $clipFilename = !empty($body['incident_clip_filename'])
+            ? trim((string)$body['incident_clip_filename'])
+            : (!empty($body['clip_filename'])
+                ? trim((string)$body['clip_filename'])
+                : (!empty($body['video_filename'])
+                    ? trim((string)$body['video_filename'])
+                    : (!empty($body['filename']) ? trim((string)$body['filename']) : null)));
+
+        $savedClipUrl = self::saveIncidentClip($rawClip, $vehicleId, $createtime, $clipFilename);
         $incidentClip = $savedClipUrl ?: (!empty($rawClip) && is_string($rawClip) ? trim($rawClip) : null);
 
         // Optional: save base64 image copy to public/uploads/alerts/YYYY/MM/DD for direct browser display
@@ -424,23 +432,7 @@ class AiAlertController
             $record['stolen_watchlist_entry'] = $stolenDetails;
         }
 
-        // Audit log
-        try {
-            $auditStmt = $this->db->prepare("
-                INSERT INTO `audit_logs` (`user_email`, `action`, `entity_type`, `entity_id`, `details`, `ip_address`)
-                VALUES (?, 'AI_ALERT_INGEST', 'ai_alerts', ?, ?, ?)
-            ");
-            $auditStmt->execute([
-                $args['user']['email'] ?? 'edge_device@patrol.gov',
-                (string)$newId,
-                "Vehicle: {$vehicleId}, Camera: {$cameraId}, Type: {$alerttype}, Plate: " . ($plate ?? 'N/A') . ($isStolenHit ? " [STOLEN HIT!]" : ""),
-                $sendip
-            ]);
-        } catch (Exception $e) {
-            // Non-fatal
-        }
-
-        // Auto-dispatch to Government Webhook if enabled
+        // Auto-dispatch to Government Webhook if enabled (runs before audit log so response_payload captures gov_sync too)
         $appConfig = require __DIR__ . '/../../config/app.php';
         $govConfig = $appConfig['gov_webhook'] ?? [];
         if (!empty($govConfig['enabled']) && !empty($govConfig['auto_dispatch'])) {
@@ -453,7 +445,28 @@ class AiAlertController
             }
         }
 
-        Response::success('AI Alert recorded successfully', $record, 201);
+        // Build exact HTTP 201 insert response payload matching Response::success()
+        $responsePayload = [
+            'success'   => true,
+            'message'   => 'AI Alert recorded successfully',
+            'timestamp' => date('c'),
+            'data'      => $record
+        ];
+
+        // Store incoming request payload + exact ai_alerts insert response in audit_logs
+        $auditRequestPayload = self::sanitizePayloadForAudit($body, $savedFileUrl, $incidentClip, $_FILES);
+        $summaryDetails = "Vehicle: {$vehicleId}, Camera: {$cameraId}, Type: {$alerttype}, Plate: " . ($plate ?? 'N/A') . ($isStolenHit ? " [STOLEN HIT!]" : "");
+        self::recordIngestionAuditLog(
+            $this->db,
+            $newId,
+            $args['user']['email'] ?? 'edge_device@patrol.gov',
+            $sendip,
+            $summaryDetails,
+            $auditRequestPayload,
+            $responsePayload
+        );
+
+        Response::json($responsePayload, 201);
     }
 
     /**
@@ -617,15 +630,154 @@ class AiAlertController
     }
 
     /**
+     * Resolve target filename for an uploaded/saved incident clip.
+     * Preserves the caller's original filename (with path-traversal/unsafe-character sanitization)
+     * instead of renaming it; generates a fallback name only when no original filename exists.
+     */
+    public static function resolveIncidentClipFilename(?string $originalName, string $vehicleId = 'PATROLVAN01', string $defaultExt = 'mp4'): string
+    {
+        $allowedExts = ['mp4', 'avi', 'mkv', 'webm', 'mov', 'flv', 'ts'];
+        $safeDefaultExt = in_array(strtolower($defaultExt), $allowedExts, true) ? strtolower($defaultExt) : 'mp4';
+
+        $trimmedName = trim((string)$originalName);
+        if ($trimmedName !== '') {
+            $base = basename(str_replace('\\', '/', $trimmedName));
+            $safeBase = preg_replace('/[^A-Za-z0-9._-]/', '_', $base);
+            $safeBase = ltrim((string)$safeBase, '.');
+
+            if ($safeBase !== '' && $safeBase !== '.' && $safeBase !== '..') {
+                if (preg_match('/^(.*)\.([A-Za-z0-9]+)$/', $safeBase, $m)) {
+                    $stem = $m[1];
+                    $extLower = strtolower($m[2]);
+                    if (in_array($extLower, $allowedExts, true)) {
+                        return $safeBase;
+                    }
+                    // Preserve original stem while ensuring a safe video container extension inside public/
+                    return ($stem !== '' ? $stem : 'incident') . '.' . $safeDefaultExt;
+                }
+                return $safeBase . '.' . $safeDefaultExt;
+            }
+        }
+
+        $safeVehicle = preg_replace('/[^A-Za-z0-9_-]/', '', $vehicleId) ?: 'van';
+        return 'incident_' . $safeVehicle . '_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.' . $safeDefaultExt;
+    }
+
+    /**
+     * Prepare incoming POST /api/ai-alerts request payload for audit_logs without storing multi-MB base64 blobs.
+     */
+    public static function sanitizePayloadForAudit(
+        array $body,
+        ?string $savedFileUrl = null,
+        ?string $savedClipUrl = null,
+        array $files = []
+    ): array {
+        $sanitized = $body;
+        $mediaFieldSavedRef = [
+            'File_loc'      => $savedFileUrl,
+            'image_base64'  => $savedFileUrl,
+            'image'         => $savedFileUrl,
+            'incident_clip' => $savedClipUrl,
+            'incidentClip'  => $savedClipUrl,
+            'video_clip'    => $savedClipUrl,
+            'video_base64'  => $savedClipUrl,
+            'clip_base64'   => $savedClipUrl,
+        ];
+
+        foreach ($mediaFieldSavedRef as $field => $savedRef) {
+            if (!isset($sanitized[$field]) || !is_string($sanitized[$field])) {
+                continue;
+            }
+            $val = trim($sanitized[$field]);
+            $isUrlOrPath = str_starts_with($val, 'http://')
+                || str_starts_with($val, 'https://')
+                || str_starts_with($val, '/uploads/')
+                || str_starts_with($val, 'uploads/');
+            if (!$isUrlOrPath && strlen($val) > 1000) {
+                $sanitized[$field] = '[BASE64_OMITTED len=' . strlen($val) . ']' . ($savedRef ? " -> {$savedRef}" : '');
+            }
+        }
+
+        if (!empty($files)) {
+            $fileMeta = [];
+            foreach ($files as $field => $info) {
+                if (is_array($info)) {
+                    $fileMeta[$field] = [
+                        'name'      => $info['name'] ?? null,
+                        'type'      => $info['type'] ?? null,
+                        'size'      => $info['size'] ?? null,
+                        'error'     => $info['error'] ?? null,
+                        'saved_url' => $savedClipUrl,
+                    ];
+                }
+            }
+            if (!empty($fileMeta)) {
+                $sanitized['_uploaded_files'] = $fileMeta;
+            }
+        }
+
+        return $sanitized;
+    }
+
+    /**
+     * Persist AI alert ingestion audit record with request & insert response payloads.
+     */
+    public static function recordIngestionAuditLog(
+        PDO $db,
+        int $alertId,
+        string $userEmail,
+        string $ipAddress,
+        string $summaryDetails,
+        array $requestPayload,
+        array $responsePayload
+    ): void {
+        try {
+            $reqJson = json_encode($requestPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+            $resJson = json_encode($responsePayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+
+            $auditCols = $db->query("SHOW COLUMNS FROM `audit_logs`")->fetchAll(PDO::FETCH_COLUMN);
+            if (in_array('request_payload', $auditCols, true) && in_array('response_payload', $auditCols, true)) {
+                $auditStmt = $db->prepare("
+                    INSERT INTO `audit_logs` (`user_email`, `action`, `entity_type`, `entity_id`, `details`, `request_payload`, `response_payload`, `ip_address`)
+                    VALUES (?, 'AI_ALERT_INGEST', 'ai_alerts', ?, ?, ?, ?, ?)
+                ");
+                $auditStmt->execute([
+                    $userEmail,
+                    (string)$alertId,
+                    $summaryDetails,
+                    $reqJson !== false ? $reqJson : null,
+                    $resJson !== false ? $resJson : null,
+                    $ipAddress
+                ]);
+            } else {
+                $auditStmt = $db->prepare("
+                    INSERT INTO `audit_logs` (`user_email`, `action`, `entity_type`, `entity_id`, `details`, `ip_address`)
+                    VALUES (?, 'AI_ALERT_INGEST', 'ai_alerts', ?, ?, ?)
+                ");
+                $auditStmt->execute([
+                    $userEmail,
+                    (string)$alertId,
+                    $summaryDetails,
+                    $ipAddress
+                ]);
+            }
+        } catch (\Throwable $e) {
+            error_log("Audit log insert error for Alert #{$alertId}: " . $e->getMessage());
+        }
+    }
+
+    /**
      * Store incoming video clip (base64 data URI, raw base64 string, $_FILES multipart upload, or existing file/URL)
      * into designated partitioned directory public/uploads/videos/YYYY/MM/DD/ and return the URL address.
+     * Preserves original uploaded filenames without renaming when provided.
      *
      * @param mixed $clipInput Base64 string, $_FILES entry array, or URL/path string
      * @param string $vehicleId Patrol vehicle identifier (e.g. PATROLVAN01)
      * @param string|null $timestamp Createtime or event timestamp
+     * @param string|null $preferredFilename Optional explicit filename (keeps original name instead of random rename)
      * @return string|null Full URL address to stored video, or null if input was empty/invalid
      */
-    public static function saveIncidentClip($clipInput, string $vehicleId = 'PATROLVAN01', ?string $timestamp = null): ?string
+    public static function saveIncidentClip($clipInput, string $vehicleId = 'PATROLVAN01', ?string $timestamp = null, ?string $preferredFilename = null): ?string
     {
         if (empty($clipInput)) {
             return null;
@@ -644,20 +796,10 @@ class AiAlertController
             @mkdir($uploadDir, 0777, true);
         }
 
-        $safeVehicle = preg_replace('/[^A-Za-z0-9_-]/', '', $vehicleId) ?: 'van';
-
-        // 1. Handle $_FILES multipart file upload array
+        // 1. Handle $_FILES multipart file upload array (keep original filename, do not rename)
         if (is_array($clipInput) && isset($clipInput['tmp_name']) && is_uploaded_file($clipInput['tmp_name'])) {
             $origName = $clipInput['name'] ?? '';
-            $ext = 'mp4';
-            if (preg_match('/\.([a-zA-Z0-9]+)$/', $origName, $m)) {
-                $candidateExt = strtolower($m[1]);
-                if (in_array($candidateExt, ['mp4', 'avi', 'mkv', 'webm', 'mov', 'flv', 'ts'])) {
-                    $ext = $candidateExt;
-                }
-            }
-
-            $filename = 'incident_' . $safeVehicle . '_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+            $filename = self::resolveIncidentClipFilename($origName, $vehicleId, 'mp4');
             $targetPath = $uploadDir . '/' . $filename;
 
             if (@move_uploaded_file($clipInput['tmp_name'], $targetPath)) {
@@ -709,7 +851,7 @@ class AiAlertController
         }
 
         try {
-            $filename = 'incident_' . $safeVehicle . '_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+            $filename = self::resolveIncidentClipFilename($preferredFilename, $vehicleId, $ext);
             $targetPath = $uploadDir . '/' . $filename;
 
             if (@file_put_contents($targetPath, $decoded) !== false) {

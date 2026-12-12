@@ -536,9 +536,12 @@
         <strong>⚡ Public Ingestion (No Bearer Token):</strong> Direct continuous ingestion into the
         <code>ai_alerts</code> relational table with automatic base64 surveillance frame conversion to date-partitioned
         physical image files in <code>/uploads/alerts/YYYY/MM/DD/</code> (with legacy single-folder files preserved),
-        vehicle and camera binding, GPS coordinates, automatic stolen watchlist plate matching, and status management
-        (<code>O</code> = Open, <code>C</code> = Closed). Dispatched webhooks send image URLs only (zero base64 payload
-        bloat). AI cameras and edge units can stream alerts without holding a JWT token.
+        <code>incident_clip</code> video storage in <code>/uploads/videos/YYYY/MM/DD/</code> (preserving the uploaded
+        filename without renaming), vehicle and camera binding, GPS coordinates, automatic stolen watchlist plate
+        matching, and status management (<code>O</code> = Open, <code>C</code> = Closed). Both incoming request payloads
+        and exact HTTP 201 insert responses are stored in <code>audit_logs</code> (<code>request_payload</code>,
+        <code>response_payload</code>), while dispatched webhooks send media URLs only (zero base64 payload bloat). AI
+        cameras and edge units can stream alerts without holding a JWT token.
       </p>
       <div class="code-container">
         <div class="code-header">

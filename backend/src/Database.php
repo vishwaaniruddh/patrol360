@@ -88,6 +88,17 @@ class Database
                 $db->exec("ALTER TABLE `users` ADD COLUMN `faceEncoding` BLOB DEFAULT NULL");
             }
 
+            // 1.2 audit_logs table patches (store incoming/outbound request & response payloads)
+            $auditCols = $db->query("SHOW COLUMNS FROM `audit_logs`")->fetchAll(PDO::FETCH_COLUMN);
+            if (!empty($auditCols)) {
+                if (!in_array('request_payload', $auditCols, true)) {
+                    $db->exec("ALTER TABLE `audit_logs` ADD COLUMN `request_payload` LONGTEXT NULL AFTER `details`");
+                }
+                if (!in_array('response_payload', $auditCols, true)) {
+                    $db->exec("ALTER TABLE `audit_logs` ADD COLUMN `response_payload` LONGTEXT NULL AFTER `request_payload`");
+                }
+            }
+
             // 2. vehicle_cameras table patches (DVR & Live Streaming columns)
             $camCols = $db->query("SHOW COLUMNS FROM `vehicle_cameras`")->fetchAll(PDO::FETCH_COLUMN);
             if (!empty($camCols)) {

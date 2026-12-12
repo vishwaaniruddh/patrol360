@@ -673,23 +673,17 @@ class GovWebhookService
                 'http_code' => $httpCode,
                 'received_at' => $receivedAt
             ]);
-            try {
-                $this->db->prepare("
-                    INSERT INTO `audit_logs` 
-                        (`action`, `entity_type`, `entity_id`, `details`, `ip_address`, `created_at`)
-                    VALUES 
-                        ('GOV_WEBHOOK_DISPATCH_SUCCESS', 'ai_alerts', ?, ?, ?, NOW())
-                ")->execute([
-                            (string) $alertId,
-                            json_encode([
-                                'govt_id' => $externalId,
-                                'http_code' => $httpCode,
-                                'received_at' => $receivedAt
-                            ]),
-                            $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1'
-                        ]);
-            } catch (\Throwable $t) {
-            }
+            $this->recordDispatchAuditLog(
+                'GOV_WEBHOOK_DISPATCH_SUCCESS',
+                $alertId,
+                [
+                    'govt_id' => $externalId,
+                    'http_code' => $httpCode,
+                    'received_at' => $receivedAt
+                ],
+                $payload,
+                $rawResponse ?: json_encode($result['decoded'] ?? ['http_code' => $httpCode])
+            );
 
             return [
                 'success' => true,
@@ -723,22 +717,16 @@ class GovWebhookService
                 'http_code' => $httpCode,
                 'error' => $result['error'] ?? 'Failure'
             ]);
-            try {
-                $this->db->prepare("
-                    INSERT INTO `audit_logs` 
-                        (`action`, `entity_type`, `entity_id`, `details`, `ip_address`, `created_at`)
-                    VALUES 
-                        ('GOV_WEBHOOK_DISPATCH_FAILED', 'ai_alerts', ?, ?, ?, NOW())
-                ")->execute([
-                            (string) $alertId,
-                            json_encode([
-                                'http_code' => $httpCode,
-                                'error' => $result['error'] ?? 'Unknown'
-                            ]),
-                            $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1'
-                        ]);
-            } catch (\Throwable $t) {
-            }
+            $this->recordDispatchAuditLog(
+                'GOV_WEBHOOK_DISPATCH_FAILED',
+                $alertId,
+                [
+                    'http_code' => $httpCode,
+                    'error' => $result['error'] ?? 'Unknown'
+                ],
+                $payload,
+                $rawResponse ?: json_encode(['http_code' => $httpCode, 'error' => $result['error'] ?? 'Unknown'])
+            );
 
             return [
                 'success' => false,
@@ -749,6 +737,53 @@ class GovWebhookService
                 'error' => $result['error'] ?? 'Failed to upload to government server.',
                 'raw_response' => $rawResponse
             ];
+        }
+    }
+
+    /**
+     * Persist webhook dispatch audit entry with request_payload and response_payload when available.
+     */
+    private function recordDispatchAuditLog(
+        string $action,
+        int $alertId,
+        array $details,
+        array $requestPayload,
+        ?string $responsePayload
+    ): void {
+        try {
+            $detailsJson = json_encode($details, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $reqJson = json_encode($requestPayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+            $ip = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
+
+            $auditCols = $this->db->query("SHOW COLUMNS FROM `audit_logs`")->fetchAll(PDO::FETCH_COLUMN);
+            if (in_array('request_payload', $auditCols, true) && in_array('response_payload', $auditCols, true)) {
+                $this->db->prepare("
+                    INSERT INTO `audit_logs`
+                        (`action`, `entity_type`, `entity_id`, `details`, `request_payload`, `response_payload`, `ip_address`, `created_at`)
+                    VALUES
+                        (?, 'ai_alerts', ?, ?, ?, ?, ?, NOW())
+                ")->execute([
+                    $action,
+                    (string) $alertId,
+                    $detailsJson,
+                    $reqJson !== false ? $reqJson : null,
+                    $responsePayload,
+                    $ip
+                ]);
+            } else {
+                $this->db->prepare("
+                    INSERT INTO `audit_logs`
+                        (`action`, `entity_type`, `entity_id`, `details`, `ip_address`, `created_at`)
+                    VALUES
+                        (?, 'ai_alerts', ?, ?, ?, NOW())
+                ")->execute([
+                    $action,
+                    (string) $alertId,
+                    $detailsJson,
+                    $ip
+                ]);
+            }
+        } catch (\Throwable $t) {
         }
     }
 

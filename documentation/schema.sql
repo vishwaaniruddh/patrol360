@@ -298,6 +298,8 @@ CREATE TABLE IF NOT EXISTS `audit_logs` (
     `entity_type` VARCHAR(50) NOT NULL,
     `entity_id` VARCHAR(64) NULL,
     `details` TEXT NULL,
+    `request_payload` LONGTEXT NULL COMMENT 'JSON of incoming/outbound request payload (multi-MB base64 blobs omitted)',
+    `response_payload` LONGTEXT NULL COMMENT 'JSON of HTTP response returned/received (e.g. ai_alerts insert response)',
     `ip_address` VARCHAR(45) NULL,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     INDEX `idx_audit_time` (`created_at` DESC)
@@ -362,6 +364,9 @@ ALTER TABLE `central_api_dispatch_queue` ADD COLUMN IF NOT EXISTS `external_item
 ALTER TABLE `central_api_dispatch_queue` ADD COLUMN IF NOT EXISTS `external_received_at` VARCHAR(64) DEFAULT NULL AFTER `external_item_id`;
 ALTER TABLE `central_api_dispatch_queue` ADD COLUMN IF NOT EXISTS `http_code` INT DEFAULT NULL AFTER `external_received_at`;
 ALTER TABLE `central_api_dispatch_queue` ADD COLUMN IF NOT EXISTS `response_body` TEXT DEFAULT NULL AFTER `http_code`;
+
+ALTER TABLE `audit_logs` ADD COLUMN IF NOT EXISTS `request_payload` LONGTEXT NULL AFTER `details`;
+ALTER TABLE `audit_logs` ADD COLUMN IF NOT EXISTS `response_payload` LONGTEXT NULL AFTER `request_payload`;
 
 ALTER TABLE `vehicle_cameras` ADD COLUMN IF NOT EXISTS `username` VARCHAR(50) DEFAULT NULL;
 ALTER TABLE `vehicle_cameras` ADD COLUMN IF NOT EXISTS `password` VARCHAR(50) DEFAULT NULL;
