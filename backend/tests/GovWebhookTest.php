@@ -58,7 +58,7 @@ class GovWebhookTest extends TestCase
 
         // Clean client fields at root (strictly camelCase, zero duplicates)
         $this->assertEquals(9999, $payload['eventId']);
-        $this->assertEquals('Van1', $payload['vanId']);
+        $this->assertEquals('PATROL-UNIT-01', $payload['vanId']);
         $this->assertEquals(1, $payload['vanCameraId']);
         $this->assertArrayHasKey('imageUrl', $payload);
         $this->assertEquals('4096 kbps', $payload['bitrate']);
@@ -98,7 +98,7 @@ class GovWebhookTest extends TestCase
         $this->assertIsArray($inner);
         $this->assertEquals(9999, $inner['alertId']);
         $this->assertEquals('PATROL-UNIT-01', $inner['vehicleId']);
-        $this->assertEquals('Van1', $inner['vanId']);
+        $this->assertEquals('PATROL-UNIT-01', $inner['vanId']);
         $this->assertEquals(1, $inner['vanCameraId']);
         $this->assertEquals('GJ-01-AB-1234', $inner['plateNumber']);
         $this->assertEquals('weapon', $inner['eventType']);
@@ -389,7 +389,8 @@ class GovWebhookTest extends TestCase
             $this->assertEquals($expectedKeys, $actualKeys, "Key mismatch for {$cfg['file']}");
             $this->assertEquals($template['eventType'], $actual['eventType']);
             $this->assertEquals($cfg['raw'], $actual['eventTitle']);
-            $this->assertEquals($template['eventDescription'], $actual['eventDescription']);
+            $expectedDescription = str_replace('by Van1', 'by ' . $baseAlert['vehicle_id'], $template['eventDescription']);
+            $this->assertEquals($expectedDescription, $actual['eventDescription']);
             $this->assertArrayNotHasKey('colorOfDetection', $actual);
             $this->assertArrayNotHasKey('data', $actual);
         }
@@ -410,7 +411,7 @@ class GovWebhookTest extends TestCase
             'scanned_vehicle_numberplate' => 'ITF2A2OWJJ4LU',
             'comment' => '',
         ]));
-        $this->assertEquals('Car detected: Vehicle [ITF2A2OWJJ4LU] at PoliceStation1 (23.0258, 72.5873) by Van1 (Camera 3)', $carPayload['eventDescription']);
+        $this->assertEquals('Car detected: Vehicle [ITF2A2OWJJ4LU] at PoliceStation1 (23.0258, 72.5873) by PATROLVAN01 (Camera 3)', $carPayload['eventDescription']);
         $this->assertSame('', $carPayload['comment']);
 
         // Verify embedded plates are extracted from alerttype when scanned_vehicle_numberplate is empty

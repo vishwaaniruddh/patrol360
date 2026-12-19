@@ -199,20 +199,13 @@ class GovWebhookService
     }
 
     /**
-     * Format Patrol Vehicle Identifier into VanID (e.g. "Van1", "Van2")
+     * Return Patrol Vehicle Identifier as received (trimmed).
+     * Falls back to "Van1" only when empty.
      */
     public static function formatVanId(?string $vehicleId): string
     {
         $raw = trim((string) $vehicleId);
-        if (empty($raw))
-            return 'Van1';
-        if (preg_match('/(?:van|unit|patrol)[-_]?0*(\d+)/i', $raw, $m)) {
-            return 'Van' . (int) $m[1];
-        }
-        if (preg_match('/(\d+)/', $raw, $m)) {
-            return 'Van' . (int) $m[1];
-        }
-        return $raw;
+        return $raw !== '' ? $raw : 'Van1';
     }
 
     /**

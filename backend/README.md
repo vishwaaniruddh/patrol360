@@ -291,7 +291,7 @@ Implements integration with Central Government Ingestion Endpoint (`https://api-
   - `vehiclePlateNumber`: Scanned license plate string or null (included on `fire`, `plate`, `weapon` or whenever a plate is attached)
   - `videoClipUrl`: Dedicated MP4 or live RTSP streaming proxy URL
   - `incident_clip`: Incident video clip URL in `/uploads/videos/YYYY/MM/DD/` or stored clip endpoint
-  - `vanId`: Police patrol unit (e.g. `"Van1"`)
+  - `vanId`: Exact patrol unit identifier (`vehicle_id`) as received (e.g. `"BMCVAN01"`; falls back to `"Van1"` only when empty)
   - `vanCameraId`: Camera channel integer (`1` to `4`)
   - `vanNumber`: Patrol van registration number (e.g. `"GJ01HW1517"`)
   - `imageUrl`: Full HTTPS URL to the captured evidence frame
